@@ -1,0 +1,28 @@
+// ============================================================
+// src/app/layout.tsx — Root layout
+// ============================================================
+
+import type { Metadata } from 'next';
+import { Inter } from 'next/font/google';
+import './globals.css';
+import { ThemeScript } from '@/components/ThemeScript';
+
+const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
+
+export const metadata: Metadata = {
+  title: 'Notepad — free online notes',
+  description: 'A fast, free online notepad. Start typing instantly — no sign-in needed.',
+  robots: { index: false, follow: false },
+};
+
+export default function RootLayout({ children }: { children: React.ReactNode }) {
+  return (
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        {/* Inject theme before paint to prevent flash */}
+        <ThemeScript />
+      </head>
+      <body className={`${inter.variable} font-sans antialiased`}>{children}</body>
+    </html>
+  );
+}
