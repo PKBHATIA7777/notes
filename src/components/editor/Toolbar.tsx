@@ -23,10 +23,12 @@ import {
   Link2,
   Highlighter,
   Table,
+  ImagePlus,
   Undo2,
   Redo2,
 } from 'lucide-react';
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
+import { sanitizeSafeUrl } from '@/lib/sanitize';
 
 interface ToolbarButtonProps {
   onClick: () => void;
@@ -67,18 +69,25 @@ function Divider() {
 
 interface Props {
   editor: Editor;
+  onInsertImages?: (files: File[]) => void;
 }
 
-export default function Toolbar({ editor }: Props) {
+export default function Toolbar({ editor, onInsertImages }: Props) {
+  const fileInputRef = useRef<HTMLInputElement>(null);
   const setLink = useCallback(() => {
     const previousUrl = editor.getAttributes('link').href as string | undefined;
-    const url = window.prompt('URL', previousUrl ?? 'https://');
+    const url = window.prompt('URL (https://...)', previousUrl ?? 'https://');
     if (url === null) return; // cancelled
     if (url === '') {
       editor.chain().focus().extendMarkRange('link').unsetLink().run();
       return;
     }
-    editor.chain().focus().extendMarkRange('link').setLink({ href: url }).run();
+    const safe = sanitizeSafeUrl(url);
+    if (!safe) {
+      window.alert('Only http://, https://, mailto:, or relative URLs are allowed.');
+      return;
+    }
+    editor.chain().focus().extendMarkRange('link').setLink({ href: safe }).run();
   }, [editor]);
 
   const insertTable = useCallback(() => {
@@ -170,6 +179,25 @@ export default function Toolbar({ editor }: Props) {
       <Btn title="Insert table" onClick={insertTable}>
         <Table size={15} />
       </Btn>
+      {onInsertImages && (
+        <>
+          <Btn title="Insert image" onClick={() => fileInputRef.current?.click()}>
+            <ImagePlus size={15} />
+          </Btn>
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/jpeg,image/png,image/webp,image/gif"
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              const files = Array.from(e.target.files ?? []);
+              e.target.value = '';
+              if (files.length > 0) onInsertImages(files);
+            }}
+          />
+        </>
+      )}
     </div>
   );
 }

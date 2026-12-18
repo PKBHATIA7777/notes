@@ -2,11 +2,8 @@
 
 // ============================================================
 // src/components/editor/extensions.ts
-// Centralised Tiptap extension list used by the editor.
-// Using Tiptap 3.35.1 (installed). Key Tiptap-3 changes noted:
-//   - StarterKit option key renamed: history → undoRedo
-//   - Table uses named export { Table }
-//   - collaboration-cursor not yet released for Tiptap 3; added in Step 4
+// Centralised Tiptap 3 extension list wired to Yjs Collaboration
+// and CollaborationCaret (live collaborator cursors).
 // ============================================================
 
 import { StarterKit } from '@tiptap/starter-kit';
@@ -22,9 +19,14 @@ import { TableHeader } from '@tiptap/extension-table-header';
 import { Placeholder } from '@tiptap/extension-placeholder';
 import { CharacterCount } from '@tiptap/extension-character-count';
 import { CodeBlockLowlight } from '@tiptap/extension-code-block-lowlight';
+import { Collaboration } from '@tiptap/extension-collaboration';
+import { CollaborationCaret } from '@tiptap/extension-collaboration-caret';
+import { NoteImage } from './NoteImageExtension';
 import { createLowlight } from 'lowlight';
+import type * as Y from 'yjs';
+import type { Awareness } from 'y-protocols/awareness';
+import { sanitizeSafeUrl } from '@/lib/sanitize';
 
-// Import common languages for syntax highlighting
 import javascript from 'highlight.js/lib/languages/javascript';
 import typescript from 'highlight.js/lib/languages/typescript';
 import python from 'highlight.js/lib/languages/python';
@@ -40,27 +42,33 @@ import { LIMITS } from '@/config/limits';
 const lowlight = createLowlight();
 lowlight.register({ javascript, typescript, python, css, html, json, bash, sql, rust, go });
 
-export function buildExtensions() {
+export function buildExtensions(
+  ydoc: Y.Doc,
+  awareness: Awareness,
+  user: { name: string; color: string },
+) {
   return [
     StarterKit.configure({
-      // Replace codeBlock with the lowlight-enhanced version
       codeBlock: false,
-      // Tiptap 3: history is now called undoRedo
-      undoRedo: {},
-      // Heading H1–H3
+      undoRedo: false,
       heading: { levels: [1, 2, 3] },
+    }),
+    Collaboration.configure({
+      document: ydoc,
+    }),
+    CollaborationCaret.configure({
+      provider: { awareness },
+      user,
     }),
     Underline,
     Link.configure({
       openOnClick: false,
       HTMLAttributes: {
-        // Security: Plan §3.5 — always open links safely
         rel: 'noopener noreferrer',
         target: '_blank',
       },
-      // Block javascript: and data: URLs
-      validate: (href: string) =>
-        /^https?:\/\//.test(href) || href.startsWith('/') || href.startsWith('#'),
+      isAllowedUri: (url: string) => sanitizeSafeUrl(url) !== null,
+      validate: (href: string) => sanitizeSafeUrl(href) !== null,
     }),
     Highlight.configure({ multicolor: false }),
     TaskList,
@@ -69,6 +77,7 @@ export function buildExtensions() {
     TableRow,
     TableCell,
     TableHeader,
+    NoteImage,
     CodeBlockLowlight.configure({ lowlight }),
     Placeholder.configure({
       placeholder: 'Start writing… (use / for commands)',

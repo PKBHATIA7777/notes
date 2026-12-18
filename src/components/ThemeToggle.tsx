@@ -6,7 +6,7 @@
 // ============================================================
 
 import { Moon, Sun, Monitor } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { type Theme, getStoredTheme, setStoredTheme } from '@/lib/theme';
 
 const CYCLE: Theme[] = ['system', 'light', 'dark'];
@@ -21,17 +21,31 @@ const LABELS: Record<Theme, string> = {
   dark: 'Dark mode',
 };
 
-export default function ThemeToggle() {
-  const [theme, setTheme] = useState<Theme>('system');
+const listeners = new Set<() => void>();
 
-  useEffect(() => {
-    setTheme(getStoredTheme());
-  }, []);
+function subscribe(cb: () => void) {
+  listeners.add(cb);
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === 'theme') cb();
+  };
+  window.addEventListener('storage', onStorage);
+  return () => {
+    listeners.delete(cb);
+    window.removeEventListener('storage', onStorage);
+  };
+}
+
+export default function ThemeToggle() {
+  const theme = useSyncExternalStore<Theme>(
+    subscribe,
+    getStoredTheme,
+    () => 'system',
+  );
 
   const toggle = () => {
     const next = CYCLE[(CYCLE.indexOf(theme) + 1) % CYCLE.length];
-    setTheme(next);
     setStoredTheme(next);
+    listeners.forEach((cb) => cb());
   };
 
   return (

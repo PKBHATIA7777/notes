@@ -19,8 +19,23 @@ export const LIMITS = {
   /** Image quota per signed-in account */
   SIGNED_IN_IMAGE_QUOTA_BYTES: 200 * 1024 * 1024, // 200 MB
 
+  /** Short-lived signed URL lifetime for private images */
+  IMAGE_SIGNED_URL_TTL_SECS: 300, // 5 minutes
+
+  /** Grace period before an unreferenced image is considered orphaned */
+  IMAGE_ORPHAN_GRACE_MINS: 15,
+
+  /** Private Supabase Storage bucket name */
+  IMAGE_BUCKET: 'note-images',
+
   /** Maximum version snapshots kept per note */
   MAX_VERSIONS_PER_NOTE: 20,
+
+  /** Minimum seconds between automatic version snapshots (quiet interval) */
+  VERSION_SNAPSHOT_MIN_INTERVAL_SECS: 60,
+
+  /** Short-lived realtime channel ticket lifetime */
+  REALTIME_TICKET_TTL_SECS: 300, // 5 minutes
 
   /** Days of inactivity before anonymous note expires */
   ANON_NOTE_EXPIRY_DAYS: 180,
@@ -35,4 +50,9 @@ export const LIMITS = {
   // ---- Editor UI ------------------------------------------
   /** Max image dimension before client-side resize */
   IMAGE_MAX_DIMENSION: 2048,
+
+  // ---- Turnstile burst thresholds (per IP per 60s) --------
+  /** Normal users stay below these and never see a challenge */
+  TURNSTILE_CREATE_BURST_THRESHOLD: 4,
+  TURNSTILE_UPLOAD_BURST_THRESHOLD: 6,
 } as const;

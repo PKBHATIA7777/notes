@@ -84,13 +84,33 @@ interface Props {
   editor: Editor;
   query: string;
   position: { top: number; left: number };
+  onPickImage?: () => void;
   onSelect: () => void;
   onDismiss: () => void;
 }
 
-export default function SlashMenu({ editor, query, position, onSelect, onDismiss }: Props) {
+export default function SlashMenu({
+  editor,
+  query,
+  position,
+  onPickImage,
+  onSelect,
+  onDismiss,
+}: Props) {
   const ref = useRef<HTMLDivElement>(null);
-  const filtered = COMMANDS.filter(
+  const allCommands: SlashCommand[] = onPickImage
+    ? [
+        ...COMMANDS,
+        {
+          label: 'Image',
+          description: 'Upload JPG, PNG, WebP, or GIF',
+          icon: '🖼',
+          action: () => onPickImage(),
+        },
+      ]
+    : COMMANDS;
+
+  const filtered = allCommands.filter(
     (c) =>
       c.label.toLowerCase().includes(query.toLowerCase()) ||
       c.description.toLowerCase().includes(query.toLowerCase()),
@@ -111,7 +131,7 @@ export default function SlashMenu({ editor, query, position, onSelect, onDismiss
     <div
       ref={ref}
       style={{ top: position.top, left: position.left }}
-      className="fixed z-50 w-64 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-900"
+      className="fixed z-50 max-h-72 w-64 overflow-y-auto rounded-xl border border-gray-200 bg-white shadow-xl dark:border-gray-700 dark:bg-gray-900"
     >
       <ul>
         {filtered.map((cmd) => (
