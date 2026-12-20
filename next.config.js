@@ -2,22 +2,8 @@ const path = require('path');
 
 const isProd = process.env.NODE_ENV === 'production';
 
-// Strict Content Security Policy (Plan §3.5 & Step 7)
-const cspDirectives = [
-  "default-src 'self'",
-  isProd
-    ? "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com"
-    : "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://challenges.cloudflare.com",
-  "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' blob: data: https://*.supabase.co",
-  "font-src 'self' data:",
-  "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://challenges.cloudflare.com",
-  "frame-src https://challenges.cloudflare.com",
-  "object-src 'none'",
-  "base-uri 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-];
+// Non-CSP security headers stay here. Per-request nonce-based CSP is issued
+// by src/middleware.ts (no 'unsafe-inline' or 'unsafe-eval' in production script-src).
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
@@ -32,7 +18,6 @@ const nextConfig = {
       {
         source: '/(.*)',
         headers: [
-          { key: 'Content-Security-Policy', value: cspDirectives.join('; ') },
           { key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains; preload' },
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'X-Frame-Options', value: 'DENY' },

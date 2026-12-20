@@ -95,7 +95,8 @@ export function validateAndSanitizeImage(raw: Buffer): {
     throw new ImageValidationError('Image file is empty.', 400);
   }
   if (raw.length > LIMITS.MAX_IMAGE_BYTES) {
-    throw new ImageValidationError('Image exceeds the 5 MB limit.', 413);
+    const maxMb = Math.round((LIMITS.MAX_IMAGE_BYTES / (1024 * 1024)) * 10) / 10;
+    throw new ImageValidationError(`Image is too large (max ${maxMb} MB).`, 413);
   }
 
   const detected = detectImageType(raw);

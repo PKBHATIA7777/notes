@@ -196,14 +196,9 @@ export class SupabaseRealtimeProvider {
     ch.on('broadcast', { event: 'revoked' }, ({ payload }) => {
       if (this.destroyed) return;
       const reason = (payload?.reason as string) ?? 'revoked';
-      if (reason === 'unshared' && this.mode === 'owner') {
-        // Owner stays online by reconnecting to the rotated epoch channel
-        this.isSubscribed = false;
-        void this.connect();
-        return;
-      }
-      this.destroy();
-      this.onRevoked?.(reason);
+      // Treat 'revoked' only as a hint: any peer can broadcast it on a public
+      // channel. Re-verify access with the server and disconnect only on 404.
+      void this.verifyAndHandleRevoked(reason);
     });
 
     ch.on('broadcast', { event: 'restored' }, () => {
@@ -234,6 +229,40 @@ export class SupabaseRealtimeProvider {
         this.scheduleReconnect();
       }
     });
+  }
+
+  private async verifyAndHandleRevoked(reason: string): Promise<void> {
+    if (this.destroyed) return;
+
+    const ticketRes = await apiGetRealtimeTicket({
+      noteId: this.noteId,
+      ownerKey: this.mode === 'owner' ? (this.ownerKey ?? undefined) : undefined,
+      shareToken: this.mode === 'shared' ? (this.shareToken ?? undefined) : undefined,
+    });
+
+    if (this.destroyed) return;
+
+    if (ticketRes.status === 404) {
+      this.destroy();
+      this.onRevoked?.(reason);
+      return;
+    }
+
+    if (ticketRes.data) {
+      // Ticket is still valid — ignore forged 'revoked' hints on the current channel.
+      // If the server rotated the epoch (e.g., owner after unshare), switch channels.
+      if (
+        ticketRes.data.channelName !== this.currentChannelName ||
+        ticketRes.data.epoch !== this.currentEpoch
+      ) {
+        this.isSubscribed = false;
+        void this.connect();
+      }
+      return;
+    }
+
+    // Transient error verifying revocation: do not kick out a potentially valid client.
+    this.scheduleReconnect();
   }
 
   private async sendBroadcast(event: string, payload: Record<string, unknown>): Promise<void> {

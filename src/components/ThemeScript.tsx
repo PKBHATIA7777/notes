@@ -5,7 +5,7 @@
 // Must be a Server Component (no 'use client').
 // ============================================================
 
-export function ThemeScript() {
+export function ThemeScript({ nonce }: { nonce?: string }) {
   const script = `
 (function(){
   try {
@@ -18,5 +18,11 @@ export function ThemeScript() {
 `.trim();
 
   // biome-ignore lint/security/noDangerouslySetInnerHtml: intentional inline script
-  return <script dangerouslySetInnerHTML={{ __html: script }} />;
+  return (
+    <script
+      nonce={nonce}
+      suppressHydrationWarning
+      dangerouslySetInnerHTML={{ __html: script }}
+    />
+  );
 }

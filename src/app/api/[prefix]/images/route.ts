@@ -97,8 +97,9 @@ export async function POST(
 
   // Reject oversized uploads before reading full buffer when size is reported
   if (fileEntry.size > LIMITS.MAX_IMAGE_BYTES) {
+    const maxMb = Math.round((LIMITS.MAX_IMAGE_BYTES / (1024 * 1024)) * 10) / 10;
     return NextResponse.json(
-      { error: 'Image exceeds the 5 MB limit.' },
+      { error: `Image is too large (max ${maxMb} MB).` },
       { status: 413 },
     );
   }

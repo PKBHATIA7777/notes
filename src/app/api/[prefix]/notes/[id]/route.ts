@@ -6,7 +6,7 @@
 // DELETE /api/<prefix>/notes/<id>  — delete note (owner only)
 // ============================================================
 
-import { NextRequest } from 'next/server';
+import { NextRequest, after } from 'next/server';
 import { z } from 'zod';
 import {
   notFound, tooManyRequests, badRequest, serverError,
@@ -57,9 +57,18 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
   if (!access) return notFound();
   const { note, role } = access;
 
-  void db.from('notes')
-    .update({ last_activity_at: new Date().toISOString() })
-    .eq('id', id);
+  const touchLastActivity = async () => {
+    const { error } = await db.from('notes')
+      .update({ last_activity_at: new Date().toISOString() })
+      .eq('id', id);
+    if (error) console.warn('[load] last_activity_at update failed', error.message);
+  };
+  try {
+    after(touchLastActivity);
+  } catch {
+    // Outside a Next.js request scope (e.g. unit tests), await directly.
+    await touchLastActivity();
+  }
 
   let yjsStateB64 = '';
   if (note.content_enc) {

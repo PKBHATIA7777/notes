@@ -134,7 +134,7 @@ export async function broadcastNoteEvent(
     if (typeof ch.httpSend === 'function') {
       await ch.httpSend(event, payload);
     }
-    void db.removeChannel(ch);
+    await db.removeChannel(ch);
   } catch (e) {
     console.warn(`[realtime] httpSend ${event} failed:`, (e as Error).message);
   }

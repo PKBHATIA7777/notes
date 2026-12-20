@@ -4,7 +4,7 @@
 //   - SVG rejected (even with spoofed image/png MIME & .png ext)
 //   - Renamed .exe (MZ header) rejected
 //   - EXIF / metadata stripped from JPEG and PNG
-//   - Oversize (> 5 MB) rejected
+//   - Oversize (> 4 MB) rejected
 //   - Private note image not retrievable by non-owner (generic 404)
 //   - Share-token holder can upload/view/delete; unshare revokes (404)
 //   - 20 MB per-note quota enforced (413)
@@ -417,7 +417,7 @@ describe('image API routes & access control', () => {
     expect(mockStore.storage.size).toBe(0);
   });
 
-  it('rejects images larger than 5 MB with HTTP 413', async () => {
+  it('rejects images larger than 4 MB with HTTP 413', async () => {
     const { id, ownerKey } = await createTestNote();
     const bigJpg = Buffer.concat([makeJpegWithExif(), Buffer.alloc(LIMITS.MAX_IMAGE_BYTES + 100)]);
 

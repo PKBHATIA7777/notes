@@ -12,11 +12,11 @@ VALUES (
   'note-images',
   'note-images',
   false,
-  5242880, -- 5 MB
+  4194304, -- 4 MB (matches LIMITS.MAX_IMAGE_BYTES; below Vercel 4.5 MB body limit)
   ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/gif']
 )
 ON CONFLICT (id) DO UPDATE
 SET
   public = false,
-  file_size_limit = 5242880,
+  file_size_limit = 4194304,
   allowed_mime_types = ARRAY['image/jpeg', 'image/png', 'image/webp', 'image/gif'];

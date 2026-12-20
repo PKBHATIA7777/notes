@@ -7,8 +7,8 @@ export const LIMITS = {
   /** Max Yjs document state size in bytes */
   MAX_NOTE_BYTES: 2 * 1024 * 1024, // 2 MB
 
-  /** Max individual image size after client-side compression */
-  MAX_IMAGE_BYTES: 5 * 1024 * 1024, // 5 MB
+  /** Max individual image size after client-side compression (kept below Vercel's 4.5 MB request body limit) */
+  MAX_IMAGE_BYTES: 4 * 1024 * 1024, // 4 MB
 
   /** Target size after client-side compression */
   IMAGE_COMPRESS_TARGET_BYTES: 1 * 1024 * 1024, // 1 MB

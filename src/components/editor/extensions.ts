@@ -51,6 +51,10 @@ export function buildExtensions(
     StarterKit.configure({
       codeBlock: false,
       undoRedo: false,
+      // Explicitly disabled because Link and Underline are registered below
+      // with custom config (sanitizeSafeUrl validation on Link).
+      link: false,
+      underline: false,
       heading: { levels: [1, 2, 3] },
     }),
     Collaboration.configure({

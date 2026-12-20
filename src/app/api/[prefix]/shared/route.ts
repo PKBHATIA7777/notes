@@ -8,7 +8,7 @@
 // Sending the token in a header prevents it from appearing in API URLs/logs.
 // ============================================================
 
-import { NextRequest } from 'next/server';
+import { NextRequest, after } from 'next/server';
 import { z } from 'zod';
 import {
   notFound, tooManyRequests, badRequest, serverError,
@@ -53,9 +53,18 @@ export async function GET(
   }
   if (!note) return notFound();
 
-  void db.from('notes')
-    .update({ last_activity_at: new Date().toISOString() })
-    .eq('id', note.id);
+  const touchLastActivity = async () => {
+    const { error } = await db.from('notes')
+      .update({ last_activity_at: new Date().toISOString() })
+      .eq('id', note.id);
+    if (error) console.warn('[shared-load] last_activity_at update failed', error.message);
+  };
+  try {
+    after(touchLastActivity);
+  } catch {
+    // Outside a Next.js request scope (e.g. unit tests), await directly.
+    await touchLastActivity();
+  }
 
   let yjsStateB64 = '';
   if (note.content_enc) {

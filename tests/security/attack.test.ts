@@ -1,11 +1,11 @@
 // ============================================================
 // tests/security/attack.test.ts
 // Step 7 automated security & attack suite (Plan Step 7):
-//   - Security headers (CSP, HSTS, X-Frame-Options, Referrer-Policy, Permissions-Policy, X-Robots-Tag)
+//   - Security headers (nonce-based CSP, HSTS, X-Frame-Options, Referrer-Policy, Permissions-Policy, X-Robots-Tag)
 //   - ID guessing & route/prefix enumeration -> generic 404
 //   - Share token revocation after unshare -> generic 404
 //   - Missing, forged, tampered, expired, and epoch-revoked Realtime tickets
-//   - SVG, renamed .exe, and >5 MB oversize uploads rejected
+//   - SVG, renamed .exe, and >4 MB oversize uploads rejected
 //   - XSS payloads in note text, titles, links, captions + javascript:/data: schemes blocked
 //   - SQLi-style strings across note IDs, headers, tokens, and titles
 //   - Rate-limit hammering (429) & Turnstile automated-burst challenge (403 -> verified pass)
@@ -337,9 +337,11 @@ beforeEach(() => {
 });
 
 describe('Step 7 Security & Attack Suite', () => {
-  test('1. Security headers config includes strict CSP, HSTS, frame denial, referrer & noindex', async () => {
+  test('1. Security headers config includes strict nonce-based CSP, HSTS, frame denial, referrer & noindex', async () => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const nextConfig = require('../../next.config.js');
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { buildCspHeader, middleware } = require('../../src/middleware');
     expect(nextConfig.poweredByHeader).toBe(false);
 
     const rules = await nextConfig.headers();
@@ -348,12 +350,31 @@ describe('Step 7 Security & Attack Suite', () => {
       rules[0].headers.map((h: { key: string; value: string }) => [h.key, h.value]),
     );
 
-    const csp = map.get('Content-Security-Policy') ?? '';
-    expect(csp).toContain("default-src 'self'");
-    expect(csp).toContain("object-src 'none'");
-    expect(csp).toContain("frame-ancestors 'none'");
-    expect(csp).toContain("base-uri 'self'");
-    expect(csp).toContain('https://challenges.cloudflare.com');
+    // CSP must be generated per-request in middleware, not hardcoded with 'unsafe-inline' in next.config.js
+    expect(map.has('Content-Security-Policy')).toBe(false);
+
+    const prodCsp = buildCspHeader('test-nonce-123', true);
+    const scriptSrc = prodCsp.split(';').map((d: string) => d.trim()).find((d: string) => d.startsWith('script-src')) ?? '';
+    expect(scriptSrc).toContain("'nonce-test-nonce-123'");
+    expect(scriptSrc).toContain("'strict-dynamic'");
+    expect(scriptSrc).toContain('https://challenges.cloudflare.com');
+    expect(scriptSrc).not.toContain("'unsafe-inline'");
+    expect(scriptSrc).not.toContain("'unsafe-eval'");
+
+    expect(prodCsp).toContain("default-src 'self'");
+    expect(prodCsp).toContain("object-src 'none'");
+    expect(prodCsp).toContain("frame-ancestors 'none'");
+    expect(prodCsp).toContain("base-uri 'self'");
+    expect(prodCsp).toContain("form-action 'self'");
+
+    // Middleware emits a fresh nonce per request on the response header
+    const res1 = middleware(makeReq('http://localhost:3000/'));
+    const res2 = middleware(makeReq('http://localhost:3000/'));
+    const csp1 = res1.headers.get('Content-Security-Policy') ?? '';
+    const csp2 = res2.headers.get('Content-Security-Policy') ?? '';
+    expect(csp1).toContain("'nonce-");
+    expect(csp2).toContain("'nonce-");
+    expect(csp1).not.toBe(csp2);
 
     expect(map.get('Strict-Transport-Security')).toContain('max-age=63072000');
     expect(map.get('X-Content-Type-Options')).toBe('nosniff');
@@ -519,7 +540,7 @@ describe('Step 7 Security & Attack Suite', () => {
     expect(verifyRealtimeTicket(expired.ticket)).toBeNull();
   });
 
-  test('5. SVG, renamed .exe, oversized (>5 MB), and unauthenticated image uploads rejected', async () => {
+  test('5. SVG, renamed .exe, oversized (>4 MB), and unauthenticated image uploads rejected', async () => {
     const ownerKey = generateOwnerKey();
     const { id } = await createNoteHelper(ownerKey);
 
@@ -551,7 +572,7 @@ describe('Step 7 Security & Attack Suite', () => {
     const exeRes = await upload(exeBytes, 'photo.jpg', 'image/jpeg');
     expect(exeRes.status).toBe(400);
 
-    // Oversized buffer > 5 MB
+    // Oversized buffer > MAX_IMAGE_BYTES (4 MB)
     const big = Buffer.alloc(LIMITS.MAX_IMAGE_BYTES + 1024, 0xaa);
     big.set(makeMinimalPng(), 0);
     const bigRes = await upload(big, 'huge.png', 'image/png');

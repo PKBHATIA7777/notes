@@ -34,10 +34,12 @@ export async function compressImageForUpload(file: File): Promise<File> {
     throw new Error('Only JPG, PNG, WebP, and GIF images are supported.');
   }
 
+  const maxMb = Math.round((LIMITS.MAX_IMAGE_BYTES / (1024 * 1024)) * 10) / 10;
+
   // Keep GIFs as-is so animations aren't lost
   if (type === 'image/gif') {
     if (file.size > LIMITS.MAX_IMAGE_BYTES) {
-      throw new Error('GIF is too large (max 5 MB).');
+      throw new Error(`Image is too large. Animated GIFs must be ${maxMb} MB or smaller.`);
     }
     return file;
   }
@@ -91,7 +93,7 @@ export async function compressImageForUpload(file: File): Promise<File> {
     }
 
     if (blob.size > LIMITS.MAX_IMAGE_BYTES) {
-      throw new Error('Image is still over 5 MB after compression. Please choose a smaller image.');
+      throw new Error(`Image is too large (still over ${maxMb} MB after compression). Please choose a smaller image.`);
     }
 
     return new File([blob], `image.${ext}`, { type: outMime });
