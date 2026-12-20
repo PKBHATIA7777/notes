@@ -61,7 +61,7 @@ type SlashState = { query: string; position: { top: number; left: number } } | n
 
 export interface RestoreRequest {
   seq: number;
-  content: Record<string, unknown>;
+  yjsState: string;
   title: string;
 }
 
@@ -172,7 +172,19 @@ export default function NoteEditor({
           throw new Error(result.error);
         }
 
-        const title = getTitle(ydoc);
+        // Apply server-merged state with origin 'load' so concurrent edits converge
+        if (result.data?.yjsState) {
+          try {
+            Y.applyUpdate(ydoc, base64ToUint8(result.data.yjsState), 'load');
+            if (noteIdRef.current) {
+              void kvSet(LOCAL_YJS_KEY(noteIdRef.current), Array.from(Y.encodeStateAsUpdate(ydoc)));
+            }
+          } catch {
+            // ignore
+          }
+        }
+
+        const title = result.data?.title ?? getTitle(ydoc);
         const id = noteIdRef.current;
         if (id) {
           const existing = await sidebarGet(id);
@@ -245,8 +257,18 @@ export default function NoteEditor({
         throw new Error(result.error);
       }
 
+      // Apply server-merged state with origin 'load' so concurrent edits converge
+      if (result.data?.yjsState) {
+        try {
+          Y.applyUpdate(ydoc, base64ToUint8(result.data.yjsState), 'load');
+          void kvSet(LOCAL_YJS_KEY(noteId), Array.from(Y.encodeStateAsUpdate(ydoc)));
+        } catch {
+          // ignore
+        }
+      }
+
       const existing = await sidebarGet(noteId);
-      const title = getTitle(ydoc);
+      const title = result.data?.title ?? getTitle(ydoc);
       const updatedAt = new Date().toISOString();
       if (existing || ownerKey) {
         await sidebarUpsert({
@@ -353,13 +375,45 @@ export default function NoteEditor({
         onNotFound?.();
       },
       onRemoteRestored: () => {
-        // Reload authoritative state from cloud when owner restores a version
+        // Reload authoritative tombstoned restore state from cloud on ALL live clients
+        const cancelQueuedSave = () => {
+          pendingSaveRef.current = false;
+          if (saveTimerRef.current) {
+            clearTimeout(saveTimerRef.current);
+            saveTimerRef.current = null;
+          }
+          if (retryTimerRef.current) {
+            clearTimeout(retryTimerRef.current);
+            retryTimerRef.current = null;
+          }
+        };
+
+        const applyRestored = (yjsB64?: string, restoredTitle?: string) => {
+          if (!yjsB64) return;
+          cancelQueuedSave();
+          try {
+            Y.applyUpdate(ydoc, base64ToUint8(yjsB64), 'load');
+            if (noteIdRef.current) {
+              void kvSet(LOCAL_YJS_KEY(noteIdRef.current), Array.from(Y.encodeStateAsUpdate(ydoc)));
+            }
+            if (restoredTitle !== undefined) {
+              onTitleChange?.(restoredTitle);
+            }
+          } catch {
+            // ignore
+          }
+        };
+
         if (mode === 'shared' && realtimeTarget.shareToken) {
           void apiLoadSharedNote(realtimeTarget.shareToken).then((res) => {
-            if (res.data?.yjsState) {
-              Y.applyUpdate(ydoc, base64ToUint8(res.data.yjsState), 'load');
-            }
+            applyRestored(res.data?.yjsState, res.data?.title);
           });
+        } else if (mode === 'owner' && realtimeTarget.noteId) {
+          void apiLoadNote({ id: realtimeTarget.noteId, ownerKey: realtimeTarget.ownerKey }).then(
+            (res) => {
+              applyRestored(res.data?.yjsState, res.data?.title);
+            },
+          );
         }
       },
     });
@@ -438,6 +492,12 @@ export default function NoteEditor({
         }
         const existing = await sidebarGet(noteId);
         const entryAccess = result.data.role === 'shared' ? 'shared' : 'owner';
+        const resolvedShareToken =
+          entryAccess === 'owner' && result.data.isShared
+            ? (result.data.shareToken ?? existing?.shareToken)
+            : entryAccess === 'shared'
+              ? existing?.shareToken
+              : undefined;
         const entry: SidebarEntry = {
           ...existing,
           id: noteId,
@@ -447,6 +507,11 @@ export default function NoteEditor({
           title: result.data.title || getTitle(ydoc),
           updatedAt: result.data.updatedAt,
         };
+        if (resolvedShareToken) {
+          entry.shareToken = resolvedShareToken;
+        } else if (entryAccess === 'owner' && !result.data.isShared) {
+          delete entry.shareToken;
+        }
         if (ownerKey || existing) {
           await sidebarUpsert(entry);
         }
@@ -802,14 +867,32 @@ export default function NoteEditor({
     editorRef.current = editor;
   }, [editor]);
 
-  // Apply restored version into the live Yjs Collaboration editor
+  // Apply authoritative tombstoned restore update into the live Yjs doc
   const lastRestoreSeqRef = useRef<number>(0);
   useEffect(() => {
     if (!editor || !restoreRequest || restoreRequest.seq === lastRestoreSeqRef.current) return;
     lastRestoreSeqRef.current = restoreRequest.seq;
-    editor.commands.setContent(restoreRequest.content);
+
+    pendingSaveRef.current = false;
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    if (retryTimerRef.current) {
+      clearTimeout(retryTimerRef.current);
+      retryTimerRef.current = null;
+    }
+
+    try {
+      Y.applyUpdate(ydoc, base64ToUint8(restoreRequest.yjsState), 'load');
+      if (noteIdRef.current) {
+        void kvSet(LOCAL_YJS_KEY(noteIdRef.current), Array.from(Y.encodeStateAsUpdate(ydoc)));
+      }
+    } catch {
+      // ignore
+    }
     onTitleChange?.(restoreRequest.title);
-  }, [editor, restoreRequest, onTitleChange]);
+  }, [editor, restoreRequest, onTitleChange, ydoc]);
 
   useEffect(() => {
     if (!editor) return;

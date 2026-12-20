@@ -19,6 +19,7 @@ export interface Database {
           content_enc: string | null;
           key_version: number;
           share_token_hmac: string | null;
+          share_token_enc: string | null;
           is_shared: boolean;
           realtime_epoch: number;
           created_at: string;
@@ -34,6 +35,7 @@ export interface Database {
           content_enc?: string | null;
           key_version?: number;
           share_token_hmac?: string | null;
+          share_token_enc?: string | null;
           is_shared?: boolean;
           realtime_epoch?: number;
           created_at?: string;
@@ -49,6 +51,7 @@ export interface Database {
           content_enc?: string | null;
           key_version?: number;
           share_token_hmac?: string | null;
+          share_token_enc?: string | null;
           is_shared?: boolean;
           realtime_epoch?: number;
           created_at?: string;

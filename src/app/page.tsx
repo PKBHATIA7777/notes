@@ -127,10 +127,10 @@ export default function Home() {
     setSidebarKey((k) => k + 1);
   }, [activeNoteId]);
 
-  const handleRestore = useCallback((content: Record<string, unknown>, restoredTitle: string) => {
+  const handleRestore = useCallback((yjsState: string, restoredTitle: string) => {
     setRestoreRequest((prev) => ({
       seq: (prev?.seq ?? 0) + 1,
-      content,
+      yjsState,
       title: restoredTitle,
     }));
     setSidebarKey((k) => k + 1);

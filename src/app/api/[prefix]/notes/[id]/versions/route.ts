@@ -8,16 +8,19 @@
 import { NextRequest } from 'next/server';
 import { z } from 'zod';
 import {
-  notFound, tooManyRequests, serverError,
+  notFound, tooManyRequests, serverError, payloadTooLarge,
   parseBody, getIp, getOwnerKey, isValidNoteId,
 } from '@/lib/api-helpers';
 import { rateLimit, LIMITS_RL } from '@/lib/ratelimit';
-import { decryptContent } from '@/lib/crypto';
+import { encryptContent, decryptContent, currentKeyVersion } from '@/lib/crypto';
 import {
+  encodeBytea,
   decodeBytea,
   extractPreviewFromYjsBytes,
   extractTitleFromYjsBytes,
   snapshotVersion,
+  buildRestoredYjsState,
+  decryptNoteShareToken,
 } from '@/lib/note-utils';
 import { verifyOwnerAccess } from '@/lib/access';
 import { getAuthSession } from '@/lib/auth';
@@ -119,12 +122,23 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
   }
   if (!version) return notFound();
 
-  let restoredBytes: Uint8Array;
+  let currentBytes: Uint8Array = new Uint8Array(0);
+  let targetBytes: Uint8Array;
   try {
-    restoredBytes = await decryptContent(decodeBytea(version.content_enc), version.key_version);
+    if (note.content_enc) {
+      currentBytes = await decryptContent(decodeBytea(note.content_enc), note.key_version);
+    }
+    targetBytes = await decryptContent(decodeBytea(version.content_enc), version.key_version);
   } catch (e) {
     console.error('[versions-restore] decrypt failed', e);
     return serverError();
+  }
+
+  // Build an authoritative Yjs restore state containing tombstones for all
+  // post-snapshot content so merge-on-save and live peers never resurrect it.
+  const restoredBytes = buildRestoredYjsState(currentBytes, targetBytes);
+  if (restoredBytes.length > LIMITS.MAX_NOTE_BYTES) {
+    return payloadTooLarge();
   }
 
   // Snapshot the current state first (forced) so a restore can be undone
@@ -134,13 +148,32 @@ export async function POST(req: NextRequest, { params }: RouteParams) {
     );
   }
 
+  const keyVersion = currentKeyVersion();
+  let restoredEncHex: string;
+  let reencryptedShareTokenHex: string | undefined;
+  try {
+    restoredEncHex = encodeBytea(await encryptContent(restoredBytes, keyVersion));
+    if (note.is_shared && note.share_token_enc && note.key_version !== keyVersion) {
+      const existingToken = await decryptNoteShareToken(note);
+      if (existingToken) {
+        reencryptedShareTokenHex = encodeBytea(
+          await encryptContent(Buffer.from(existingToken, 'utf8'), keyVersion),
+        );
+      }
+    }
+  } catch (e) {
+    console.error('[versions-restore] encrypt failed', e);
+    return serverError();
+  }
+
   const title = extractTitleFromYjsBytes(restoredBytes);
 
   const { error: updateErr } = await db
     .from('notes')
     .update({
-      content_enc: version.content_enc,
-      key_version: version.key_version,
+      content_enc: restoredEncHex,
+      key_version: keyVersion,
+      ...(reencryptedShareTokenHex !== undefined ? { share_token_enc: reencryptedShareTokenHex } : {}),
       title,
       last_activity_at: new Date().toISOString(),
     })

@@ -157,9 +157,9 @@ export default function ShareDialog({
               </>
             ) : (
               <p className="rounded-lg bg-amber-50 p-3 text-xs text-amber-800 dark:bg-amber-950/50 dark:text-amber-200">
-                This note is currently shared, but the link was created on another device (we never
-                store share links in plaintext on the server). You can unshare it below, or unshare
-                and share again to generate a new link.
+                This note was shared before encrypted link backup was enabled, so the original link
+                cannot be displayed on this device. Unshare below and share again to create a link
+                you can view from any device that owns this note.
               </p>
             )}
 

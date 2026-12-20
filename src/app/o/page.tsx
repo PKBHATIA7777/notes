@@ -45,7 +45,7 @@ export default function OpenOwnerNotePage() {
         return;
       }
 
-      const { id, title, yjsState, isShared, updatedAt } = res.data;
+      const { id, title, yjsState, isShared, shareToken, updatedAt } = res.data;
 
       await keySet(id, ownerKey);
       if (yjsState) {
@@ -56,6 +56,7 @@ export default function OpenOwnerNotePage() {
         access: 'owner',
         ownerKey,
         isShared,
+        ...(isShared && shareToken ? { shareToken } : {}),
         title,
         updatedAt,
       });

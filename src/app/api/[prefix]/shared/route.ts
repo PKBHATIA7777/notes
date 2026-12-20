@@ -16,7 +16,14 @@ import {
 } from '@/lib/api-helpers';
 import { rateLimit, LIMITS_RL } from '@/lib/ratelimit';
 import { encryptContent, decryptContent, currentKeyVersion } from '@/lib/crypto';
-import { encodeBytea, decodeBytea, extractTitleFromYjsBytes, snapshotVersion } from '@/lib/note-utils';
+import {
+  encodeBytea,
+  decodeBytea,
+  extractTitleFromYjsBytes,
+  snapshotVersion,
+  mergeYjsStates,
+  decryptNoteShareToken,
+} from '@/lib/note-utils';
 import { verifyShareToken } from '@/lib/access';
 import { getDb } from '@/lib/db';
 import { isPrefixValid } from '@/lib/prefix';
@@ -126,6 +133,24 @@ export async function PATCH(
   const rlNote = await rateLimit(`save:note:${note.id}`, { requests: 30, windowSecs: 60 });
   if (!rlNote.allowed) return tooManyRequests();
 
+  let existingBytes: Uint8Array = new Uint8Array(0);
+  if (note.content_enc) {
+    try {
+      existingBytes = await decryptContent(decodeBytea(note.content_enc), note.key_version);
+    } catch (e) {
+      console.error('[shared-save] decrypt failed', e);
+      return serverError();
+    }
+  }
+
+  let mergedBytes: Uint8Array;
+  try {
+    mergedBytes = mergeYjsStates(existingBytes, yjsBytes);
+  } catch {
+    return badRequest();
+  }
+  if (mergedBytes.length > LIMITS.MAX_NOTE_BYTES) return payloadTooLarge();
+
   // Snapshot before visitor edit so owner can restore if vandalised
   if (note.content_enc) {
     await snapshotVersion(note.id, note.content_enc, note.key_version, db).catch((e) =>
@@ -135,19 +160,29 @@ export async function PATCH(
 
   const keyVersion = currentKeyVersion();
   let contentEncHex: string;
+  let reencryptedShareTokenHex: string | undefined;
   try {
-    const contentEnc = await encryptContent(yjsBytes, keyVersion);
+    const contentEnc = await encryptContent(mergedBytes, keyVersion);
     contentEncHex = encodeBytea(contentEnc);
+    if (note.is_shared && note.share_token_enc && note.key_version !== keyVersion) {
+      const existingToken = await decryptNoteShareToken(note);
+      if (existingToken) {
+        reencryptedShareTokenHex = encodeBytea(
+          await encryptContent(Buffer.from(existingToken, 'utf8'), keyVersion),
+        );
+      }
+    }
   } catch (e) {
     console.error('[shared-save] encrypt failed', e);
     return serverError();
   }
 
-  const title = data.title ?? extractTitleFromYjsBytes(yjsBytes);
+  const title = data.title ?? extractTitleFromYjsBytes(mergedBytes);
 
   const { error: updateErr } = await db.from('notes').update({
     content_enc: contentEncHex,
     key_version: keyVersion,
+    ...(reencryptedShareTokenHex !== undefined ? { share_token_enc: reencryptedShareTokenHex } : {}),
     title,
     last_activity_at: new Date().toISOString(),
     ...(note.expires_at !== null
@@ -157,5 +192,9 @@ export async function PATCH(
 
   if (updateErr) { console.error('[shared-save] db update failed', updateErr.message); return serverError(); }
 
-  return Response.json({ ok: true });
+  return Response.json({
+    ok: true,
+    yjsState: Buffer.from(mergedBytes).toString('base64'),
+    title,
+  });
 }

@@ -14,7 +14,7 @@ import {
 } from '@/lib/api-helpers';
 import { rateLimit, LIMITS_RL } from '@/lib/ratelimit';
 import { decryptContent } from '@/lib/crypto';
-import { decodeBytea } from '@/lib/note-utils';
+import { decodeBytea, decryptNoteShareToken } from '@/lib/note-utils';
 import { verifyOwnerByKey } from '@/lib/access';
 import { getDb } from '@/lib/db';
 import { isPrefixValid } from '@/lib/prefix';
@@ -49,11 +49,21 @@ export async function POST(
     }
   }
 
+  let shareToken: string | undefined;
+  if (note.is_shared && note.share_token_enc) {
+    try {
+      shareToken = (await decryptNoteShareToken(note)) ?? undefined;
+    } catch (e) {
+      console.warn('[verify-owner] share token decrypt failed', (e as Error).message);
+    }
+  }
+
   return Response.json({
     id: note.id,
     title: note.title,
     yjsState: yjsStateB64,
     isShared: note.is_shared,
+    ...(shareToken ? { shareToken } : {}),
     updatedAt: note.updated_at,
   });
 }

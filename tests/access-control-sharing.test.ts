@@ -10,6 +10,7 @@
 // ============================================================
 
 import { NextRequest } from 'next/server';
+import * as Y from 'yjs';
 import {
   generateOwnerKey,
   generateShareToken,
@@ -255,7 +256,12 @@ describe('BYTEA + encryption roundtrip', () => {
 describe('sharing & access control routes', () => {
   async function createTestNote() {
     const ownerKey = generateOwnerKey();
-    const initialYjs = Buffer.from([1, 2, 3, 4, 5, 6, 7, 8, 9, 10]).toString('base64');
+    const doc = new Y.Doc();
+    const p = new Y.XmlElement('paragraph');
+    p.insert(0, [new Y.XmlText('Initial')]);
+    doc.getXmlFragment('default').insert(0, [p]);
+    const initialYjs = Buffer.from(Y.encodeStateAsUpdate(doc)).toString('base64');
+    doc.destroy();
     const res = await notesPost(
       makeReq(`http://localhost:3000/api/${PREFIX}/notes`, {
         method: 'POST',
@@ -341,7 +347,12 @@ describe('sharing & access control routes', () => {
     expect(loadRes.status).toBe(200);
 
     // Visitor edits shared note
-    const updatedB64 = Buffer.from([9, 8, 7, 6, 5, 4, 3, 2, 1]).toString('base64');
+    const editDoc = new Y.Doc();
+    const editP = new Y.XmlElement('paragraph');
+    editP.insert(0, [new Y.XmlText('Visitor edit')]);
+    editDoc.getXmlFragment('default').insert(0, [editP]);
+    const updatedB64 = Buffer.from(Y.encodeStateAsUpdate(editDoc)).toString('base64');
+    editDoc.destroy();
     const patchRes = await sharedPatch(
       makeReq(`http://localhost:3000/api/${PREFIX}/shared`, {
         method: 'PATCH',
@@ -532,7 +543,12 @@ describe('sharing & access control routes', () => {
 
   it('owner can load and save encrypted Yjs state via PATCH -> GET', async () => {
     const { id, ownerKey } = await createTestNote();
-    const newState = new Uint8Array([10, 20, 30, 40, 50, 60, 70, 80, 90, 100]);
+    const updateDoc = new Y.Doc();
+    const p = new Y.XmlElement('paragraph');
+    p.insert(0, [new Y.XmlText('Saved body')]);
+    updateDoc.getXmlFragment('default').insert(0, [p]);
+    const newState = Y.encodeStateAsUpdate(updateDoc);
+    updateDoc.destroy();
     const patchRes = await notePatch(
       makeReq(`http://localhost:3000/api/${PREFIX}/notes/${id}`, {
         method: 'PATCH',
@@ -552,6 +568,10 @@ describe('sharing & access control routes', () => {
     expect(getRes.status).toBe(200);
     const body = await getRes.json();
     expect(body.title).toBe('My Note');
-    expect(new Uint8Array(Buffer.from(body.yjsState, 'base64'))).toEqual(newState);
+    const loadedDoc = new Y.Doc();
+    Y.applyUpdate(loadedDoc, Buffer.from(body.yjsState, 'base64'));
+    expect(loadedDoc.getXmlFragment('default').toString()).toContain('Saved body');
+    expect(loadedDoc.getXmlFragment('default').toString()).toContain('Initial');
+    loadedDoc.destroy();
   });
 });

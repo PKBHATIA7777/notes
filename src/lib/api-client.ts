@@ -116,6 +116,7 @@ export async function apiLoadNote(params: {
   yjsState: string;
   isShared: boolean;
   role?: 'owner' | 'shared';
+  shareToken?: string;
   updatedAt: string;
 }>> {
   return req(`${NOTES_BASE}/${params.id}`, {
@@ -129,7 +130,7 @@ export async function apiSaveNote(params: {
   ownerKey?: string | null;
   yjsState: Uint8Array;
   title?: string;
-}): Promise<ApiResult<{ ok: boolean }>> {
+}): Promise<ApiResult<{ ok: boolean; yjsState?: string; title?: string }>> {
   return req(`${NOTES_BASE}/${params.id}`, {
     method: 'PATCH',
     ownerKey: params.ownerKey,
@@ -169,6 +170,7 @@ export async function apiVerifyOwnerKey(ownerKey: string): Promise<ApiResult<{
   title: string;
   yjsState: string;
   isShared: boolean;
+  shareToken?: string;
   updatedAt: string;
 }>> {
   return req(`${NOTES_BASE}/owner`, {
@@ -217,7 +219,7 @@ export async function apiSaveSharedNote(params: {
   shareToken: string;
   yjsState: Uint8Array;
   title?: string;
-}): Promise<ApiResult<{ ok: boolean }>> {
+}): Promise<ApiResult<{ ok: boolean; yjsState?: string; title?: string }>> {
   return req(SHARED_BASE, {
     method: 'PATCH',
     shareToken: params.shareToken,

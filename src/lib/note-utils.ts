@@ -6,6 +6,7 @@
 
 import * as Y from 'yjs';
 import type { getDb } from './db';
+import { decryptContent } from './crypto';
 import { LIMITS } from '@/config/limits';
 
 /**
@@ -25,6 +26,125 @@ export function decodeBytea(val: string): Buffer {
     return Buffer.from(val.slice(2), 'hex');
   }
   return Buffer.from(val, 'base64');
+}
+
+/**
+ * Merge stored Yjs state and incoming client Yjs state inside a single Y.Doc
+ * so concurrent/offline edits from multiple devices never overwrite each other.
+ */
+export function mergeYjsStates(
+  existingBytes: Uint8Array,
+  incomingBytes: Uint8Array,
+): Uint8Array {
+  const doc = new Y.Doc();
+  try {
+    if (existingBytes.length > 0) {
+      Y.applyUpdate(doc, existingBytes);
+    }
+    if (incomingBytes.length > 0) {
+      Y.applyUpdate(doc, incomingBytes);
+    }
+    return Y.encodeStateAsUpdate(doc);
+  } finally {
+    doc.destroy();
+  }
+}
+
+/**
+ * Deep-clone a Yjs XML node (element or text) so it can be inserted into
+ * another Y.Doc without carrying over stale client clocks or parent bindings.
+ */
+function cloneXmlNode(node: Y.XmlElement | Y.XmlText | Y.XmlHook): Y.XmlElement | Y.XmlText | null {
+  if (node instanceof Y.XmlElement) {
+    const clone = new Y.XmlElement(node.nodeName);
+    const attrs = node.getAttributes();
+    for (const [key, value] of Object.entries(attrs)) {
+      if (value !== undefined) {
+        clone.setAttribute(key, value);
+      }
+    }
+    const children: Array<Y.XmlElement | Y.XmlText> = [];
+    for (const child of node.toArray()) {
+      const clonedChild = cloneXmlNode(child as Y.XmlElement | Y.XmlText | Y.XmlHook);
+      if (clonedChild) children.push(clonedChild);
+    }
+    if (children.length > 0) {
+      clone.insert(0, children);
+    }
+    return clone;
+  }
+  if (node instanceof Y.XmlText) {
+    const clone = new Y.XmlText();
+    const delta = node.toDelta();
+    if (Array.isArray(delta) && delta.length > 0) {
+      clone.applyDelta(delta);
+    }
+    return clone;
+  }
+  return null;
+}
+
+/**
+ * Build an authoritative CRDT restore update relative to `currentBytes`.
+ *
+ * Simply storing the old snapshot bytes fails under merge-on-save because the
+ * snapshot is a subset of the live doc's clocks (no delete set for newer edits).
+ * By deleting all current children inside one Y.Doc and inserting cloned nodes
+ * from `targetBytes`, the returned update contains real Yjs tombstones for all
+ * post-snapshot content so live peers and later autosaves converge to the
+ * restored text and deleted content never reappears.
+ */
+export function buildRestoredYjsState(
+  currentBytes: Uint8Array,
+  targetBytes: Uint8Array,
+): Uint8Array {
+  const currentDoc = new Y.Doc();
+  const targetDoc = new Y.Doc();
+  try {
+    if (currentBytes.length > 0) {
+      Y.applyUpdate(currentDoc, currentBytes);
+    }
+    if (targetBytes.length > 0) {
+      Y.applyUpdate(targetDoc, targetBytes);
+    }
+
+    const currentFrag = currentDoc.getXmlFragment('default');
+    const targetFrag = targetDoc.getXmlFragment('default');
+
+    currentDoc.transact(() => {
+      if (currentFrag.length > 0) {
+        currentFrag.delete(0, currentFrag.length);
+      }
+      const clonedChildren: Array<Y.XmlElement | Y.XmlText> = [];
+      for (const child of targetFrag.toArray()) {
+        const cloned = cloneXmlNode(child as Y.XmlElement | Y.XmlText | Y.XmlHook);
+        if (cloned) clonedChildren.push(cloned);
+      }
+      if (clonedChildren.length > 0) {
+        currentFrag.insert(0, clonedChildren);
+      }
+    }, 'restore');
+
+    return Y.encodeStateAsUpdate(currentDoc);
+  } finally {
+    currentDoc.destroy();
+    targetDoc.destroy();
+  }
+}
+
+/**
+ * Decrypt `notes.share_token_enc` if the note is currently shared and has one.
+ * Returns null for unshared notes or legacy pre-0004 notes without share_token_enc.
+ */
+export async function decryptNoteShareToken(note: {
+  is_shared: boolean;
+  share_token_enc?: string | null;
+  key_version: number;
+}): Promise<string | null> {
+  if (!note.is_shared || !note.share_token_enc) return null;
+  const encBuf = decodeBytea(note.share_token_enc);
+  const plainBuf = await decryptContent(encBuf, note.key_version);
+  return Buffer.from(plainBuf).toString('utf8');
 }
 
 /**

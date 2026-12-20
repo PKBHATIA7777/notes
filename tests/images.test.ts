@@ -377,10 +377,13 @@ describe('image security & EXIF stripping', () => {
 describe('image API routes & access control', () => {
   async function createTestNote() {
     const ownerKey = generateOwnerKey();
+    const doc = new Y.Doc();
+    const emptyYjs = Buffer.from(Y.encodeStateAsUpdate(doc)).toString('base64');
+    doc.destroy();
     const res = await notesPost(
       makeJsonReq(`http://localhost:3000/api/${PREFIX}/notes`, {
         method: 'POST',
-        body: { ownerKey, yjsState: Buffer.from([1, 2, 3, 4]).toString('base64') },
+        body: { ownerKey, yjsState: emptyYjs },
       }),
       { params: Promise.resolve({ prefix: PREFIX }) },
     );

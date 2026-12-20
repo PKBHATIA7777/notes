@@ -14,7 +14,14 @@ import {
 } from '@/lib/api-helpers';
 import { rateLimit, LIMITS_RL } from '@/lib/ratelimit';
 import { encryptContent, decryptContent, currentKeyVersion } from '@/lib/crypto';
-import { encodeBytea, decodeBytea, extractTitleFromYjsBytes, snapshotVersion } from '@/lib/note-utils';
+import {
+  encodeBytea,
+  decodeBytea,
+  extractTitleFromYjsBytes,
+  snapshotVersion,
+  mergeYjsStates,
+  decryptNoteShareToken,
+} from '@/lib/note-utils';
 import { verifyOwnerAccess, verifyNoteEditorAccess } from '@/lib/access';
 import { getAuthSession } from '@/lib/auth';
 import { broadcastNoteEvent } from '@/lib/realtime';
@@ -82,12 +89,22 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     }
   }
 
+  let shareToken: string | undefined;
+  if (role === 'owner' && note.is_shared && note.share_token_enc) {
+    try {
+      shareToken = (await decryptNoteShareToken(note)) ?? undefined;
+    } catch (e) {
+      console.warn('[load] share token decrypt failed', (e as Error).message);
+    }
+  }
+
   return Response.json({
     id: note.id,
     title: note.title,
     yjsState: yjsStateB64,
     isShared: note.is_shared,
     role,
+    ...(role === 'owner' && shareToken ? { shareToken } : {}),
     updatedAt: note.updated_at,
     createdAt: note.created_at,
     expiresAt: note.expires_at,
@@ -132,6 +149,24 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
   if (!access) return notFound();
   const { note } = access;
 
+  let existingBytes: Uint8Array = new Uint8Array(0);
+  if (note.content_enc) {
+    try {
+      existingBytes = await decryptContent(decodeBytea(note.content_enc), note.key_version);
+    } catch (e) {
+      console.error('[save] decrypt failed', e);
+      return serverError();
+    }
+  }
+
+  let mergedBytes: Uint8Array;
+  try {
+    mergedBytes = mergeYjsStates(existingBytes, yjsBytes);
+  } catch {
+    return badRequest();
+  }
+  if (mergedBytes.length > LIMITS.MAX_NOTE_BYTES) return payloadTooLarge();
+
   if (note.content_enc) {
     await snapshotVersion(id, note.content_enc, note.key_version, db).catch((e) =>
       console.warn('[snapshot] failed', e),
@@ -140,19 +175,29 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
 
   const keyVersion = currentKeyVersion();
   let contentEncHex: string;
+  let reencryptedShareTokenHex: string | undefined;
   try {
-    const contentEnc = await encryptContent(yjsBytes, keyVersion);
+    const contentEnc = await encryptContent(mergedBytes, keyVersion);
     contentEncHex = encodeBytea(contentEnc);
+    if (note.is_shared && note.share_token_enc && note.key_version !== keyVersion) {
+      const existingToken = await decryptNoteShareToken(note);
+      if (existingToken) {
+        reencryptedShareTokenHex = encodeBytea(
+          await encryptContent(Buffer.from(existingToken, 'utf8'), keyVersion),
+        );
+      }
+    }
   } catch (e) {
     console.error('[save] encrypt failed', e);
     return serverError();
   }
 
-  const title = data.title ?? extractTitleFromYjsBytes(yjsBytes);
+  const title = data.title ?? extractTitleFromYjsBytes(mergedBytes);
 
   const { error: updateErr } = await db.from('notes').update({
     content_enc: contentEncHex,
     key_version: keyVersion,
+    ...(reencryptedShareTokenHex !== undefined ? { share_token_enc: reencryptedShareTokenHex } : {}),
     title,
     last_activity_at: new Date().toISOString(),
     ...(note.owner_user_id === null && note.expires_at !== null
@@ -162,7 +207,11 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
 
   if (updateErr) { console.error('[save] db update failed', updateErr.message); return serverError(); }
 
-  return Response.json({ ok: true });
+  return Response.json({
+    ok: true,
+    yjsState: Buffer.from(mergedBytes).toString('base64'),
+    title,
+  });
 }
 
 // ---- DELETE — owner only -----------------------------------

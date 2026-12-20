@@ -9,7 +9,6 @@
 import { useEffect, useState } from 'react';
 import { X, History, RotateCcw } from 'lucide-react';
 import * as Y from 'yjs';
-import { yXmlFragmentToProsemirrorJSON } from '@tiptap/y-tiptap';
 import {
   apiListVersions,
   apiRestoreVersion,
@@ -20,7 +19,7 @@ import { base64ToUint8 } from '@/lib/b64';
 interface Props {
   noteId: string;
   ownerKey?: string | null;
-  onRestore: (prosemirrorJson: Record<string, unknown>, title: string) => void;
+  onRestore: (yjsState: string, title: string) => void;
   onClose: () => void;
 }
 
@@ -69,10 +68,7 @@ export default function VersionHistoryPanel({ noteId, ownerKey, onRestore, onClo
     }
 
     try {
-      const tempDoc = new Y.Doc();
-      Y.applyUpdate(tempDoc, base64ToUint8(res.data.yjsState));
-      const json = yXmlFragmentToProsemirrorJSON(tempDoc.getXmlFragment('default'));
-      onRestore(json as Record<string, unknown>, res.data.title);
+      onRestore(res.data.yjsState, res.data.title);
       onClose();
     } catch {
       setError('Restored on server, please refresh to view.');
