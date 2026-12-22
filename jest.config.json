@@ -2,6 +2,7 @@
   "preset": "ts-jest",
   "testEnvironment": "node",
   "testMatch": ["**/tests/**/*.test.ts"],
+  "testPathIgnorePatterns": ["/node_modules/", "/tests/e2e/"],
   "moduleNameMapper": {
     "^@/(.*)$": "<rootDir>/src/$1"
   },
@@ -9,7 +10,8 @@
     "^.+\\.tsx?$": ["ts-jest", {
       "tsconfig": {
         "module": "commonjs",
-        "esModuleInterop": true
+        "esModuleInterop": true,
+        "jsx": "react-jsx"
       }
     }]
   }

@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck, Lint, Unit Tests, Audit & Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit & jsdom XSS tests
+        run: npm test
+
+      - name: Audit production dependencies (report only)
+        run: npm audit --omit=dev
+        continue-on-error: true
+
+      - name: Production build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://example.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: ci-placeholder-anon-key
+          NEXT_PUBLIC_API_PREFIX: ci9x2k
+          NEXT_PUBLIC_SITE_URL: http://localhost:3000
+          API_PREFIX: ci9x2k
+        run: npm run build
+
+# Note: Real Supabase integration tests (npm run test:integration) and Playwright
+# E2E tests (npm run test:e2e) require a dedicated test Supabase project and
+# secrets, so run them on demand rather than on every PR.
